@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>관리자 로그인 | Thermal Monitoring System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-layout">
+    <section class="login-visual">
+      <div class="grid-overlay"></div>
+      <div class="visual-content">
+        <span class="brand-mark large">TM</span>
+        <p class="eyebrow">FLIR A50 / PREDICTIVE MAINTENANCE</p>
+        <h1>Thermal Monitoring<br><em>System</em></h1>
+        <p>산업용 다관절 로봇의 이상 발열을 조기에 감지하여 예방 정비를 지원합니다.</p>
+        <div class="visual-stats">
+          <span><strong>01</strong>FLIR A50</span>
+          <span><strong>10초</strong>Snapshot 주기</span>
+          <span><strong>P95</strong>온도 분석</span>
+        </div>
+      </div>
+      <div class="thermal-orb"></div>
+    </section>
+    <section class="login-panel">
+      <form class="login-card" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <p class="eyebrow">AUTHORIZED ACCESS ONLY</p>
+        <h2>관리자 로그인</h2>
+        <p class="muted">승인된 관리자 계정으로 접속해 주세요.</p>
+        {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+        <label>아이디<input name="username" autocomplete="username" required placeholder="관리자 아이디"></label>
+        <label>비밀번호<input type="password" name="password" autocomplete="current-password" required placeholder="비밀번호"></label>
+        <button class="primary-button full" type="submit">시스템 접속</button>
+        <p class="login-security-note">🔒 관리자 전용 보안 세션 · 계정 정보는 화면에 표시되지 않습니다.</p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

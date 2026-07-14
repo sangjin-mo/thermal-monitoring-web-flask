@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#08111b">
+  <title>{% block title %}Thermal Monitoring System{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
+</head>
+<body data-page="{{ page|default('') }}">
+  <div class="app-shell control-shell">
+    <header class="command-header">
+      <a class="command-brand" href="{{ url_for('dashboard') }}">
+        <span class="command-logo">THERMAL<span>GUARD</span></span>
+        <span class="brand-divider"></span>
+        <span><small>FLIR A50 / ROBOT SAFETY CONTROL</small><strong>Thermal Monitoring System</strong></span>
+      </a>
+      <div class="command-status">
+        <div class="clock-block"><small>CURRENT TIME</small><strong id="currentClock">--:--:--</strong></div>
+        <div><small>CAMERA LINK</small><strong><i></i> <span id="cameraLinkCount">01 / 01 ONLINE</span></strong></div>
+        <div><small>SNAPSHOT</small><strong><i></i> 10 SEC</strong></div>
+        {% if g.user %}<div class="operator"><small>OPERATOR</small><strong>{{ g.user.display_name }}</strong></div>{% endif %}
+        {% if g.user %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="header-icon" title="로그아웃" aria-label="로그아웃">↪</button></form>{% endif %}
+      </div>
+    </header>
+
+    {% if g.user %}<nav class="command-nav" aria-label="주 메뉴">
+      <a class="{{ 'active' if page == 'dashboard' }}" href="{{ url_for('dashboard') }}">LIVE MONITOR</a>
+      <a class="{{ 'active' if page == 'cameras' }}" href="{{ url_for('cameras') }}">THERMAL CAMERA</a>
+      <a class="{{ 'active' if page == 'alerts' }}" href="{{ url_for('alerts') }}">EVENT LOG</a>
+      <a class="{{ 'active' if page == 'settings' }}" href="{{ url_for('settings') }}">THRESHOLD</a>
+      <a class="{{ 'active' if page == 'system' }}" href="{{ url_for('system_info') }}">SYSTEM INFO</a>
+      <span class="nav-spacer"></span><span class="security-level">● ADMIN SESSION</span>
+    </nav>{% endif %}
+
+    <main class="content command-content">
+      <div id="dangerBanner" class="danger-banner hidden" role="alert">
+        <strong>⚠ CRITICAL TEMPERATURE</strong>
+        <span id="dangerMessage">로봇의 임계 온도 초과가 감지되었습니다.</span>
+        <a href="{{ url_for('alerts') }}">이벤트 상세 확인 →</a>
+      </div>
+      {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

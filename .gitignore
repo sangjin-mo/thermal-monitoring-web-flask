@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+instance/*.db
+.env
+/.vscode/
+/thermal_dataset/
+/thermal_to_rgb.npy
+/test.py

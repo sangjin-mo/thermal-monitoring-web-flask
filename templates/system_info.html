@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}시스템 정보 | Thermal Monitoring System{% endblock %}
+{% block content %}
+<section class="system-hero">
+  <p class="eyebrow signal">ROBOT PREDICTIVE MAINTENANCE</p>
+  <h1>Robot Thermal Monitoring System</h1>
+  <p>FLIR A50 Bi-spectrum 카메라의 열화상 이미지를 분석하여 산업용 다관절 로봇의 이상 발열을 조기에 감지하고 예방 정비를 지원합니다.</p>
+</section>
+
+<section class="info-grid equipment-grid">
+  <article class="panel"><p class="eyebrow">CAMERA</p><h2>FLIR A50 Bi-spectrum</h2><dl><div><dt>센서</dt><dd>Thermal + Visible</dd></div><div><dt>Thermal</dt><dd>640 × 480</dd></div><div><dt>RGB</dt><dd>2592 × 1944</dd></div><div><dt>수집 주기</dt><dd>10초 Snapshot</dd></div></dl></article>
+  <article class="panel"><p class="eyebrow">EXPERIMENT</p><h2>EXP001</h2><dl><div><dt>조건</dt><dd>normal / virtual</dd></div><div><dt>Target</dt><dd>25.0°C</dd></div><div><dt>Angle</dt><dd>0°</dd></div><div><dt>카메라 수</dt><dd>Single Camera MVP</dd></div></dl></article>
+  <article class="panel"><p class="eyebrow">TECH STACK</p><h2>Analysis Environment</h2><dl><div><dt>언어</dt><dd>Python 3.12</dd></div><div><dt>영상 처리</dt><dd>OpenCV · Pillow</dd></div><div><dt>수치 연산</dt><dd>NumPy</dd></div><div><dt>통신</dt><dd>REST API</dd></div></dl></article>
+</section>
+
+<article class="panel system-pipeline"><div class="panel-heading"><div><p class="eyebrow">SYSTEM ARCHITECTURE</p><h2>데이터 처리 흐름</h2></div></div><div class="pipeline-diagram"><span>FLIR A50</span><b>→</b><span>REST Snapshot</span><b>→</b><span>Temperature Matrix<br><small>.npy</small></span><b>→</b><span>ROI 설정</span><b>→</b><span>온도 분석<br><small>MAX · MEAN · P95</small></span><b>→</b><span>Threshold</span><b>→</b><span>Overlay</span><b>→</b><span>Telegram</span></div></article>
+
+<section class="info-grid progress-grid">
+  <article class="panel"><p class="eyebrow">COMPLETED</p><h2>완료된 작업</h2><ul class="check-list"><li>FLIR A50 Thermal + RGB 캡처</li><li>Planck 방정식 온도 행렬 변환</li><li>CSV 메타데이터 관리</li><li>데이터셋 무결성 검사·복구</li><li>Thermal-RGB Homography</li><li>정상 조건 데이터셋 수집</li></ul></article>
+  <article class="panel"><p class="eyebrow">PHASE 1 / MVP</p><h2>현재 개발 항목</h2><ul class="todo-list"><li><span>ROI 설정 자동화</span><b>PLANNED</b></li><li><span>P95 온도 분석</span><b>PLANNED</b></li><li><span>Threshold 상태 머신</span><b>IN REVIEW</b></li><li><span>Overlay 시각화</span><b>PROTOTYPE</b></li><li><span>Telegram 알림</span><b>SIMULATION</b></li><li><span>온도 이력 관리</span><b>PROTOTYPE</b></li></ul></article>
+  <article class="panel"><p class="eyebrow">ROADMAP</p><h2>Phase 2 · 3</h2><ul class="roadmap-list"><li>Robot Detection AI</li><li>Anomaly Detection</li><li>다중 카메라·로봇</li><li>RTSP 스트리밍</li><li>부품 단위 진단</li><li>예지보전 알고리즘</li><li>클라우드 연동</li></ul></article>
+</section>
+
+<article class="panel security-panel"><p class="eyebrow">SECURITY POLICY</p><h2>데이터 보호 원칙</h2><div><span>thermal_dataset</span><strong>외부 공유 금지</strong><span>카메라 IP</span><strong>사설망 사용</strong><span>Telegram Token</span><strong>환경변수 분리</strong><span>thermal_to_rgb.npy</span><strong>저장소 제외</strong></div></article>
+{% endblock %}

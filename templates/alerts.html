@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}경고 이력 | Thermal Monitoring System{% endblock %}
+{% block content %}
+<section class="page-intro"><p>상태 변화 시 생성된 Warning·Critical 이벤트와 Telegram 전송 상태를 확인합니다.</p></section>
+<article class="panel table-panel"><div class="table-wrap"><table>
+  <thead><tr><th>상태</th><th>발생 시각</th><th>로봇</th><th>최고 온도</th><th>P95 온도</th><th>Telegram</th><th>메시지</th><th>처리</th></tr></thead>
+  <tbody>{% for alert in alerts %}<tr>
+    <td><span class="status-badge {{ alert.level }}">{{ alert.level|upper }}</span></td>
+    <td>{{ alert.occurred_at.replace('T', ' ') }}</td><td>{{ alert.location }}</td>
+    <td class="temp-value">{{ '%.1f'|format(alert.max_temperature) }}°C</td>
+    <td class="temp-value">{{ '%.1f'|format(alert.p95_temperature) }}°C</td>
+    <td><span class="{{ 'done' if alert.telegram_sent else 'pending' }}">{{ '전송됨' if alert.telegram_sent else '대기' }}</span></td>
+    <td>{{ alert.message }}</td>
+    <td>{% if alert.acknowledged %}<span class="done">✓ {{ alert.acknowledged_name }}</span>{% else %}<form method="post" action="{{ url_for('acknowledge_alert', alert_id=alert.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="small-button">확인 처리</button></form>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="8" class="empty-state">아직 상태 변화 경고가 없습니다.</td></tr>{% endfor %}</tbody>
+</table></div></article>
+{% endblock %}
