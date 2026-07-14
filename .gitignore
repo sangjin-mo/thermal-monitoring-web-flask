@@ -4,7 +4,3 @@ __pycache__/
 venv/
 instance/*.db
 .env
-/.vscode/
-/thermal_dataset/
-/thermal_to_rgb.npy
-/test.py

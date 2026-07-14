@@ -1,203 +1,128 @@
-# Thermal Monitoring System
+# ThermoGuard - 열화상 공장 안전 모니터링
 
-산업용 다관절 로봇의 이상 발열을 조기에 감지하여 예방 정비(Predictive Maintenance)를 지원하는 관리자 전용 웹 관제 시스템입니다. FLIR A50 Bi-spectrum 카메라의 열화상 이미지를 분석하여 로봇 과열 상태를 모니터링하고, 상태 변화 시 Telegram 알림을 전송하는 구성을 가상 데이터로 재현합니다.
+로봇 자동화 공장의 열화상 카메라 온도를 모니터링하고 과열·화재 위험을 알리는 학습용 웹 프로젝트입니다. 현재는 실제 카메라 대신 서버가 생성하는 가짜 온도와 브라우저가 그리는 열화상 화면을 사용합니다.
 
-> 현재 웹은 실제 카메라 대신 가상 Snapshot과 온도 행렬 결과를 사용합니다. 카메라 IP, 열화상 원본 데이터, Telegram Token은 포함하지 않습니다.
+## 구현된 기능
 
-## 시스템 개요
+- 관리자와 일반 회원 로그인 및 권한 분리
+- 공장 전체 상태, 최고·평균 온도, 온도 그래프 대시보드
+- 로봇팔·모터용 단일 열화상 카메라 실시간 모니터링
+- 베이스·어깨·손목 모터의 과열 지점과 개별 온도 오버레이
+- 카메라 상세 열화상 화면과 온도 이력
+- 60°C 이상 주의, 80°C 이상 위험 판정 및 경고 기록
+- 관리자의 경고 확인 처리
+- 관리자의 임계온도 변경
+- 관리자의 사용자 추가·활성화·비활성화
+- PC, 태블릿, 모바일 반응형 화면
+- SQLite 데이터베이스 자동 생성
 
-```text
-FLIR A50
-  → REST Snapshot
-  → Temperature Matrix (.npy)
-  → ROI 설정
-  → 온도 분석 (min / mean / P95 / max)
-  → Threshold 판단
-  → Overlay
-  → Telegram 알림
-```
-
-## 웹에서 구현된 기능
-
-- 관리자 단일 계정 로그인과 CSRF 보호
-- 로그인 화면의 계정 정보 비노출
-- FLIR A50 단일 카메라 10초 Snapshot 시뮬레이션
-- 로봇 ROI와 베이스·어깨·손목 모터의 온도 Overlay
-- min, mean, P95, max 온도 통계
-- P95 기준 Normal → Warning → Critical 상태 머신
-- 상태 변화 이벤트 및 Telegram 전송 시뮬레이션
-- 10분 알림 쿨다운
-- 온도 추세 그래프와 Warning·Critical 기준선
-- 경고 이력 확인 처리
-- 기준 온도·상승 폭·쿨다운 설정
-- 장비, 처리 파이프라인, MVP 진행 상황과 보안 정책 화면
-- SQLite 이력 저장과 반응형 관제 UI
-
-## 사용 장비
-
-| 항목 | 내용 |
-|---|---|
-| 카메라 | FLIR A50 Bi-spectrum (Thermal + Visible) |
-| Thermal 해상도 | 640 × 480 |
-| RGB 해상도 | 2592 × 1944 |
-| 데이터 수집 주기 | 10초 Snapshot |
-
-## 온도 판정 방식
-
-노이즈에 민감한 단일 최고 온도 대신 ROI의 95th percentile 온도(P95)를 상태 판정에 사용합니다.
-
-```python
-p95_temp = np.percentile(roi, 95)
-
-if p95_temp >= baseline + critical_delta:
-    status = "critical"
-elif p95_temp >= baseline + warning_delta:
-    status = "warning"
-else:
-    status = "normal"
-```
-
-기본 설정은 기준 온도에 `15°C`가 더해지면 Warning으로 판단합니다. Threshold 화면에서 기준 온도, Warning·Critical 상승 폭과 Telegram 쿨다운을 변경할 수 있습니다.
-
-## 알림 규칙
-
-| 상태 | 메시지 | 전송 정보 |
-|---|---|---|
-| Normal | 없음 | - |
-| Warning | 상태 변화 시 전송 | Robot ID, P95·최고 온도, 발생 시간, Overlay |
-| Critical | 상태 변화 시 전송 | Robot ID, P95·최고 온도, 발생 시간, Overlay |
-
-동일 상태의 연속 전송을 막기 위해 기본 10분 쿨다운을 사용합니다. 실제 Telegram Bot API 호출은 아직 포함하지 않았으며 웹에서는 전송 상태만 시뮬레이션합니다.
-
-## 프로젝트 구조
+## 초보자를 위한 구조 설명
 
 ```text
-thermal-monitoring-web/
-├─ app.py                    Flask, SQLite, 인증, API, 가상 분석 데이터
-├─ requirements.txt          Python 의존성
-├─ instance/monitoring.db    실행 시 자동 생성, Git 제외
+web_development/
+├─ app.py                 Flask 서버, 화면 주소, API, DB 처리
+├─ requirements.txt       설치할 Python 패키지 목록
+├─ instance/
+│  └─ monitoring.db       첫 실행 시 자동 생성되는 SQLite DB
+├─ templates/             브라우저에 전달할 HTML 화면
+│  ├─ base.html           로그인 이후 화면의 공통 메뉴
+│  ├─ login.html          로그인
+│  ├─ dashboard.html      메인 대시보드
+│  ├─ cameras.html        카메라 목록
+│  ├─ camera_detail.html  카메라 상세
+│  ├─ alerts.html         경고 내역
+│  ├─ settings.html       임계온도 설정
+│  └─ users.html          사용자 관리
 ├─ static/
-│  ├─ css/style.css          산업용 관제 UI와 반응형 디자인
-│  ├─ images/                가상 열화상 이미지
-│  └─ js/app.js              10초 Snapshot, Overlay, 그래프
-├─ templates/
-│  ├─ login.html             관리자 로그인
-│  ├─ dashboard.html         실시간 통합 관제
-│  ├─ cameras.html           FLIR A50 카메라
-│  ├─ camera_detail.html     ROI·온도 상세
-│  ├─ alerts.html            상태 변화·Telegram 이력
-│  ├─ settings.html          Threshold 설정
-│  └─ system_info.html       장비·아키텍처·로드맵·보안
-└─ tests/test_app.py         인증, 계정, API, 시스템 화면 테스트
+│  ├─ css/style.css       색상, 배치, 모바일 디자인
+│  └─ js/app.js           API 호출, 그래프, 열화상 화면
+└─ tests/test_app.py      로그인·권한·API 자동 테스트
 ```
 
-분석팀의 원본 프로젝트는 다음과 같은 파이프라인 파일로 구성됩니다.
+브라우저는 `app.js`에서 4초마다 `/api/snapshot`을 호출합니다. Flask는 새로운 가상 온도를 계산해 SQLite에 저장한 뒤 JSON으로 돌려줍니다. JavaScript는 받은 데이터로 숫자, 상태, 그래프와 이미지 위 모터별 과열 위치를 다시 표시합니다.
 
-```text
-project/
-├─ capture.py               FLIR A50 Thermal + RGB 캡처
-├─ thermal_utils.py         Planck 변환과 온도 추출
-├─ metadata.py              CSV 메타데이터
-├─ checking.py              데이터셋 무결성 검사·복구
-├─ calibration.py           Thermal-RGB Homography
-├─ product_design.md        제품 설계 계획
-├─ experiment_config.json   실험 설정
-└─ thermal_dataset/         JPG, NPY, Visual, metadata.csv
-```
+## 1. Python 설치
 
-## 실행 방법
+Python 3.11 이상을 설치합니다. Windows 설치 화면에서 **Add python.exe to PATH**를 체크하세요.
 
-Python 3.11 이상이 필요합니다.
+설치 확인:
 
 ```powershell
+python --version
+```
+
+## 2. 가상환경과 패키지 설치
+
+PowerShell에서 이 폴더로 이동한 다음 실행합니다.
+
+```powershell
+cd web_development
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python app.py
 ```
 
-브라우저에서 <http://127.0.0.1:5000>을 엽니다. 관리자 계정 정보는 로그인 화면이나 문서에 표시하지 않습니다.
-
-운영 환경에서는 환경변수로 관리자 암호의 해시를 교체할 수 있습니다.
+PowerShell이 스크립트 실행을 차단하면 현재 터미널에서만 다음 명령을 먼저 실행합니다.
 
 ```powershell
-$env:ADMIN_PASSWORD_HASH="안전하게 생성한 Werkzeug 비밀번호 해시"
-$env:SECRET_KEY="충분히 긴 무작위 세션 키"
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+## 3. 서버 실행
+
+```powershell
 python app.py
 ```
 
-## 자동 테스트
+브라우저에서 <http://127.0.0.1:5000>을 엽니다.
+
+### 테스트 계정
+
+| 권한 | 아이디 | 비밀번호 |
+|---|---|---|
+| 관리자 | `admin` | `admin1234` |
+| 일반 회원 | `member` | `member1234` |
+
+관리자는 설정과 사용자 관리 메뉴가 보이고, 일반 회원에게는 이 메뉴가 보이지 않습니다.
+
+## 4. 자동 테스트
+
+서버를 종료한 상태에서 실행합니다.
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-## 완료된 분석 프로젝트 작업
+## 데이터베이스 초기화
 
-1. FLIR A50 Thermal + RGB 이미지 10초 간격 캡처와 네트워크 오류 처리
-2. Radiometric JPEG Raw Thermal Image 추출 및 Planck 온도 변환
-3. 환경 파라미터를 반영한 `(H, W)` float32 온도 행렬 생성
-4. JPG·NPY 파일쌍과 min·max·mean 메타데이터 관리
-5. 누락 NPY 복구와 고아 파일 정리를 포함한 무결성 검사
-6. Thermal-RGB 대응점 기반 Homography 캘리브레이션
-7. normal 조건 데이터셋 수집
+학습 중 데이터를 처음 상태로 되돌리고 싶다면 서버를 종료하고 `instance/monitoring.db`만 삭제한 뒤 다시 실행합니다. 테이블, 테스트 계정, 카메라와 샘플 데이터가 자동으로 만들어집니다.
 
-## 개발 로드맵
+## 실제 열화상 카메라 연결 위치
 
-### Phase 1 — MVP
+현재 가짜 데이터는 `app.py`의 `simulate_if_due()` 함수에서 생성합니다. 실제 장비를 연결할 때는 이 함수를 카메라 제조사가 제공하는 HTTP API, SDK 또는 스트림 수신 코드로 교체합니다. 프론트엔드가 사용하는 JSON 필드는 아래처럼 유지하면 화면 코드는 대부분 변경하지 않아도 됩니다.
 
-| 작업 | 상태 | 설명 |
-|---|---|---|
-| ROI 설정 자동화 | 계획 | Homography 기반 Thermal ROI 자동 매핑 |
-| 온도 분석 | 계획 | max, mean, P95 계산 |
-| Threshold | 검토 중 | 기준 온도 + 상승 폭 |
-| 상태 머신 | 프로토타입 | Normal → Warning → Critical |
-| Overlay | 프로토타입 | 과열 위치와 온도 레이블 |
-| Telegram | 시뮬레이션 | 상태 변화·10분 쿨다운 |
-| 이력 관리 | 프로토타입 | 온도 추세와 이벤트 저장 |
-
-### Phase 2 — 고도화
-
-- Robot Detection AI와 Anomaly Detection
-- 다중 카메라·다중 로봇
-- RTSP 스트리밍과 카메라 제조사 확장
-
-### Phase 3 — 예지보전
-
-- 부품 단위 진단
-- 예지보전 알고리즘
-- 클라우드 연동
-- AI 기반 이상 패턴 분석
-
-## 기술 스택
-
-| 구분 | 기술 |
-|---|---|
-| 웹 | Flask, HTML, CSS, JavaScript, SQLite |
-| 분석 언어 | Python 3.12 |
-| 이미지 처리 | OpenCV, Pillow |
-| 수치 연산 | NumPy |
-| 데이터 | JPEG, NPY, CSV, JSON |
-| 통신 | REST API |
-| 알림 | Telegram Bot API |
-| 카메라 | FLIR A50 Bi-spectrum |
-
-## 보안 및 개인정보 규칙
-
-- `thermal_dataset/`: 이미지, 온도 행렬, 메타데이터 외부 공유 금지
-- 카메라 IP: 코드와 화면에 노출하지 않고 사설망 사용
-- Telegram Bot Token / Chat ID: 환경변수로 분리
-- `thermal_to_rgb.npy`: 저장소 외부에서 관리
-- 관리자 비밀번호: 평문으로 코드·화면·README에 저장하지 않음
-
-```gitignore
-/thermal_dataset
-/thermal_to_rgb.npy
-/test.py
-/.vscode
-/**/__pycache__
+```json
+{
+  "camera_id": "CAM-01",
+  "location": "로봇 조립 1구역",
+  "max_temperature": 72.5,
+  "average_temperature": 44.2,
+  "current_temperature": 48.1,
+  "status": "warning",
+  "captured_at": "2026-07-13T14:30:00"
+}
 ```
 
-## 라이선스
+## 실제 운영 전 보완할 점
 
-Private — All rights reserved.
+이 프로젝트는 학습·시연용입니다. 공장에 실제 배포하기 전에는 다음 작업이 필요합니다.
+
+- 환경 변수로 강력한 `SECRET_KEY` 설정
+- HTTPS 적용과 사내 인증 체계 연동
+- 실제 카메라 연결 오류 및 재접속 처리
+- 이메일, 문자 또는 사내 메신저 경고 발송
+- 경고 기록 백업과 감사 로그
+- 운영용 WSGI 서버와 리버스 프록시 적용
+- 현장 기준에 맞춘 임계온도 검증
+
+실제 화재 경보 장치를 이 웹만으로 대체하면 안 됩니다. 인증된 화재 감지·경보 설비를 함께 사용해야 합니다.

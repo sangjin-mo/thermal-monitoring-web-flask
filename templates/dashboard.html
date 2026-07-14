@@ -1,55 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Thermal Monitoring System{% endblock %}
+{% block title %}실시간 통합 모니터링 | ThermoGuard{% endblock %}
 {% block content %}
 <section class="monitor-heading">
-  <div>
-    <p class="eyebrow signal">⌁ LIVE MONITORING / ROBOT CELL</p>
-    <h1>Thermal Monitoring System <small>FLIR A50 · ROBOT_01</small></h1>
-  </div>
-  <div class="view-tools"><span>▣ &nbsp;10 SEC SNAPSHOT</span><a href="{{ url_for('camera_detail', camera_id='FLIR-A50-01') }}">↗ &nbsp;DETAIL VIEW</a></div>
-</section>
-
-<section class="pipeline-strip" aria-label="데이터 처리 파이프라인">
-  <span>FLIR A50</span><b>→</b><span>REST Snapshot</span><b>→</b><span>Temperature Matrix</span><b>→</b><span>ROI</span><b>→</b><span>P95 Analysis</span><b>→</b><span>Threshold</span><b>→</b><span>Overlay</span><b>→</b><span>Telegram</span>
+  <div><p class="eyebrow signal">⌁ LIVE MONITORING / ROBOT CELL</p><h1>Robot Arm Thermal Monitor <small>CAM N001</small></h1></div>
+  <div class="view-tools"><span>▣ &nbsp;SINGLE VIEW</span><a href="{{ url_for('camera_detail', camera_id='CAM-01') }}">↗ &nbsp;DETAIL VIEW</a></div>
 </section>
 
 <section class="operations-layout">
   <div class="operations-main">
     <div id="liveCameraGrid" class="live-camera-grid"></div>
-    <div class="telemetry-strip five-columns">
+    <div class="telemetry-strip">
       <div><small>MAX TEMPERATURE</small><strong><span id="maxTemperature">-</span>°C</strong></div>
-      <div><small>P95 TEMPERATURE</small><strong class="p95-value"><span id="p95Temperature">-</span>°C</strong></div>
-      <div><small>MEAN TEMPERATURE</small><strong><span id="averageTemperature">-</span>°C</strong></div>
-      <div><small>CAMERA</small><strong class="health">640 × 480</strong></div>
-      <div><small>STATUS</small><strong><span class="normal-dot">●</span> <span id="normalCount">-</span> &nbsp; <span class="warning-dot">●</span> <span id="warningCount">-</span> &nbsp; <span class="danger-dot">●</span> <span id="dangerCount">-</span></strong></div>
+      <div><small>AVERAGE TEMPERATURE</small><strong><span id="averageTemperature">-</span>°C</strong></div>
+      <div><small>SYSTEM HEALTH</small><strong class="health">98.7%</strong></div>
+      <div><small>STATUS COUNT</small><strong><span class="normal-dot">●</span> <span id="normalCount">-</span> &nbsp; <span class="warning-dot">●</span> <span id="warningCount">-</span> &nbsp; <span class="danger-dot">●</span> <span id="dangerCount">-</span></strong></div>
     </div>
   </div>
 
   <aside class="event-stream">
     <div class="event-heading"><div><p class="eyebrow">EVENT STREAM</p><h2>경고 로그 <b id="eventCount">0</b></h2></div><a href="{{ url_for('alerts') }}">↗</a></div>
     <div id="recentAlerts" class="stream-list"></div>
-    <div class="connection-panel">
-      <p class="eyebrow">SYSTEM STATUS</p>
-      <div><span>FLIR A50 REST</span><strong>⌁ snapshot</strong></div>
-      <div><span>Temperature matrix</span><strong>○ ready</strong></div>
-      <div><span>Telegram alert</span><strong>○ simulation</strong></div>
-      <div><span>Experiment</span><strong>EXP001</strong></div>
-    </div>
+    <div class="connection-panel"><p class="eyebrow">CONNECTION STATUS</p><div><span>Camera gateway</span><strong>⌁ stable</strong></div><div><span>Analysis engine</span><strong>○ active</strong></div><div><span>Database</span><strong>○ synced</strong></div></div>
   </aside>
 </section>
 
 <section class="analysis-row">
-  <article class="panel tactical-chart">
-    <div class="panel-heading"><div><p class="eyebrow">TEMPERATURE ANALYTICS / MAX · P95 · MEAN</p><h2>로봇 온도 추세</h2></div><div class="chart-legend"><span class="max">MAX</span><span class="p95">P95</span><span class="avg">MEAN</span></div></div>
-    <canvas id="trendChart" height="230"></canvas>
-  </article>
-  <article class="panel threshold-card">
-    <p class="eyebrow">RULE-BASED THRESHOLD</p><h2>온도 상태 기준</h2>
-    <div><span>BASELINE</span><strong>{{ '%.1f'|format(config.baseline) }}°C</strong></div>
-    <div><span>WARNING</span><strong>{{ '%.1f'|format(config.warning) }}°C</strong></div>
-    <div><span>CRITICAL</span><strong>{{ '%.1f'|format(config.critical) }}°C</strong></div>
-    <div><span>COOLDOWN</span><strong>{{ config.cooldown_minutes }} MIN</strong></div>
-    <a href="{{ url_for('settings') }}">기준 설정 →</a>
-  </article>
+  <article class="panel tactical-chart"><div class="panel-heading"><div><p class="eyebrow">TEMPERATURE ANALYTICS / LAST 30 SAMPLES</p><h2>실시간 온도 변화</h2></div><div class="chart-legend"><span class="max">MAX</span><span class="avg">AVERAGE</span></div></div><canvas id="trendChart" height="230"></canvas></article>
+  <article class="panel threshold-card"><p class="eyebrow">ALERT THRESHOLD</p><h2>온도 경보 기준</h2><div><span>WARNING</span><strong>60.0°C</strong></div><div><span>DANGER</span><strong>80.0°C</strong></div><a href="{{ url_for('settings') if g.user.role == 'admin' else url_for('alerts') }}">{{ '기준 설정' if g.user.role == 'admin' else '경고 내역' }} →</a></article>
 </section>
 {% endblock %}

@@ -28,7 +28,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = BASE_DIR / "instance" / "monitoring.db"
-DEFAULT_ADMIN_PASSWORD_HASH = "scrypt:32768:8:1$T5suNEURKcqZVIxf$cb38a069a7ddc80208f1f4b2c570c79e637c5c5be4a7d010ee6241112e1fb83d45840ea63ae3d818a89b1f96cef6edb3817aec6f0a0a04a8c675ed8195ed9968"
 
 
 def create_app(test_config: dict | None = None) -> Flask:
@@ -36,10 +35,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-this-key"),
         DATABASE=str(DATABASE),
-        SIMULATION_INTERVAL=10,
-        ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME", "admin"),
-        ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD"),
-        ADMIN_PASSWORD_HASH=os.environ.get("ADMIN_PASSWORD_HASH", DEFAULT_ADMIN_PASSWORD_HASH),
+        SIMULATION_INTERVAL=4,
     )
     if test_config:
         app.config.update(test_config)
@@ -68,12 +64,6 @@ def close_db(_error=None) -> None:
         db.close()
 
 
-def add_column_if_missing(db: sqlite3.Connection, table: str, name: str, definition: str) -> None:
-    columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
-    if name not in columns:
-        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
-
-
 def init_db() -> None:
     db = get_db()
     db.executescript(
@@ -83,7 +73,7 @@ def init_db() -> None:
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             display_name TEXT NOT NULL,
-            role TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin', 'member')),
             active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL
         );
@@ -125,128 +115,77 @@ def init_db() -> None:
         );
         """
     )
-    add_column_if_missing(db, "readings", "min_temperature", "REAL NOT NULL DEFAULT 0")
-    add_column_if_missing(db, "readings", "p95_temperature", "REAL NOT NULL DEFAULT 0")
-    add_column_if_missing(db, "alerts", "p95_temperature", "REAL NOT NULL DEFAULT 0")
-    add_column_if_missing(db, "alerts", "telegram_sent", "INTEGER NOT NULL DEFAULT 0")
-
-    db.executemany(
-        "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
-        [
-            ("baseline_temperature", "45"),
-            ("warning_delta", "15"),
-            ("critical_delta", "25"),
-            ("notification_cooldown_minutes", "10"),
-        ],
-    )
 
     now = iso_now()
-    username = current_app.config["ADMIN_USERNAME"]
-    password_hash = (
-        generate_password_hash(current_app.config["ADMIN_PASSWORD"])
-        if current_app.config.get("ADMIN_PASSWORD")
-        else current_app.config["ADMIN_PASSWORD_HASH"]
+    db.executemany(
+        "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
+        [("warning_temperature", "60"), ("danger_temperature", "80")],
     )
-    existing_admin = db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
-    if existing_admin:
-        db.execute(
-            """UPDATE users SET password_hash = ?, display_name = '시스템 관리자',
-                      role = 'admin', active = 1 WHERE id = ?""",
-            (password_hash, existing_admin["id"]),
-        )
-    else:
-        db.execute(
-            """INSERT INTO users
-               (username, password_hash, display_name, role, active, created_at)
-               VALUES (?, ?, '시스템 관리자', 'admin', 1, ?)""",
-            (username, password_hash, now),
-        )
-    db.execute("DELETE FROM users WHERE username <> ?", (username,))
-
-    db.execute(
+    db.executemany(
+        """INSERT OR IGNORE INTO users
+           (username, password_hash, display_name, role, active, created_at)
+           VALUES (?, ?, ?, ?, 1, ?)""",
+        [
+            ("admin", generate_password_hash("admin1234"), "안전 관리자", "admin", now),
+            ("member", generate_password_hash("member1234"), "현장 작업자", "member", now),
+        ],
+    )
+    cameras = [
+        ("CAM-01", "로봇팔·모터 열화상", "ROBOT_01", 1, 82.0),
+    ]
+    db.executemany(
         """INSERT OR IGNORE INTO cameras
            (camera_id, name, location, connected, base_temperature)
-           VALUES ('FLIR-A50-01', 'FLIR A50 Bi-spectrum', 'ROBOT_01', 1, 62.0)"""
+           VALUES (?, ?, ?, ?, ?)""",
+        cameras,
     )
-    db.execute("DELETE FROM cameras WHERE camera_id <> 'FLIR-A50-01'")
+    # 첫 버전은 열화상 카메라 한 대만 사용한다. 이전 샘플 DB도 자동 정리한다.
+    db.execute("DELETE FROM cameras WHERE camera_id <> 'CAM-01'")
     db.execute(
-        """UPDATE cameras SET name = 'FLIR A50 Bi-spectrum', location = 'ROBOT_01',
-                  connected = 1, base_temperature = 62.0
-           WHERE camera_id = 'FLIR-A50-01'"""
+        """UPDATE cameras SET name = '로봇팔·모터 열화상', location = 'ROBOT_01',
+                  connected = 1, base_temperature = 82.0 WHERE camera_id = 'CAM-01'"""
     )
     db.commit()
 
-    if db.execute("SELECT COUNT(*) FROM readings").fetchone()[0] == 0:
+    reading_count = db.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
+    if reading_count == 0:
         seed_readings(db)
 
 
-def get_monitoring_config(db: sqlite3.Connection | None = None) -> dict:
-    db = db or get_db()
-    values = dict(db.execute("SELECT key, value FROM settings").fetchall())
-    baseline = float(values["baseline_temperature"])
-    warning_delta = float(values["warning_delta"])
-    critical_delta = float(values["critical_delta"])
-    return {
-        "baseline": baseline,
-        "warning_delta": warning_delta,
-        "critical_delta": critical_delta,
-        "warning": baseline + warning_delta,
-        "critical": baseline + critical_delta,
-        "cooldown_minutes": int(float(values["notification_cooldown_minutes"])),
-    }
-
-
-def status_for(p95_temperature: float, config: dict) -> str:
-    if p95_temperature >= config["critical"]:
-        return "critical"
-    if p95_temperature >= config["warning"]:
-        return "warning"
-    return "normal"
-
-
-def temperature_sample(base: float, phase: float) -> dict:
-    maximum = base + math.sin(phase) * 11 + random.uniform(-2.2, 2.2)
-    p95 = maximum - random.uniform(2.0, 4.5)
-    average = p95 - random.uniform(7.0, 11.0)
-    minimum = average - random.uniform(5.0, 9.0)
-    current = average + random.uniform(1.5, 4.0)
-    return {"min": minimum, "average": average, "current": current, "p95": p95, "max": maximum}
-
-
-def insert_reading(db: sqlite3.Connection, camera_id: int, sample: dict, status: str, captured_at: str) -> None:
-    db.execute(
-        """INSERT INTO readings
-           (camera_id, current_temperature, min_temperature, max_temperature,
-            average_temperature, p95_temperature, status, captured_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            camera_id,
-            sample["current"],
-            sample["min"],
-            sample["max"],
-            sample["average"],
-            sample["p95"],
-            status,
-            captured_at,
-        ),
-    )
-
-
 def seed_readings(db: sqlite3.Connection) -> None:
-    config = get_monitoring_config(db)
-    camera = db.execute("SELECT * FROM cameras LIMIT 1").fetchone()
+    warning, danger = get_thresholds(db)
+    cameras = db.execute("SELECT * FROM cameras").fetchall()
     start = datetime.now() - timedelta(minutes=29)
     for minute in range(30):
-        sample = temperature_sample(camera["base_temperature"], minute / 4)
-        status = status_for(sample["p95"], config)
-        insert_reading(
-            db,
-            camera["id"],
-            sample,
-            status,
-            (start + timedelta(minutes=minute)).isoformat(timespec="seconds"),
-        )
+        captured_at = (start + timedelta(minutes=minute)).isoformat(timespec="seconds")
+        for camera in cameras:
+            wave = math.sin((minute + camera["id"] * 2) / 4) * 4
+            maximum = camera["base_temperature"] + wave + random.uniform(-1.5, 1.5)
+            average = maximum - random.uniform(8, 15)
+            current = average + random.uniform(1, 5)
+            status = status_for(maximum, warning, danger)
+            db.execute(
+                """INSERT INTO readings
+                   (camera_id, current_temperature, max_temperature,
+                    average_temperature, status, captured_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (camera["id"], current, maximum, average, status, captured_at),
+            )
     db.commit()
+
+
+def get_thresholds(db: sqlite3.Connection | None = None) -> tuple[float, float]:
+    db = db or get_db()
+    values = dict(db.execute("SELECT key, value FROM settings").fetchall())
+    return float(values["warning_temperature"]), float(values["danger_temperature"])
+
+
+def status_for(maximum: float, warning: float, danger: float) -> str:
+    if maximum >= danger:
+        return "danger"
+    if maximum >= warning:
+        return "warning"
+    return "normal"
 
 
 def iso_now() -> str:
@@ -263,6 +202,17 @@ def login_required(view):
     return wrapped
 
 
+def admin_required(view):
+    @wraps(view)
+    @login_required
+    def wrapped(**kwargs):
+        if g.user["role"] != "admin":
+            abort(403)
+        return view(**kwargs)
+
+    return wrapped
+
+
 def validate_csrf() -> None:
     if not secrets.compare_digest(session.get("csrf_token", ""), request.form.get("csrf_token", "")):
         abort(400, "잘못된 요청입니다. 페이지를 새로고침해 주세요.")
@@ -271,88 +221,67 @@ def validate_csrf() -> None:
 def simulate_if_due() -> None:
     db = get_db()
     last = db.execute("SELECT captured_at FROM readings ORDER BY id DESC LIMIT 1").fetchone()
-    interval = current_app.config["SIMULATION_INTERVAL"]
-    if last and (datetime.now() - datetime.fromisoformat(last["captured_at"])).total_seconds() < interval:
+    if last and (datetime.now() - datetime.fromisoformat(last["captured_at"])).total_seconds() < 4:
         return
 
-    config = get_monitoring_config(db)
+    warning, danger = get_thresholds(db)
     now = iso_now()
     for camera in db.execute("SELECT * FROM cameras").fetchall():
-        previous = db.execute(
-            "SELECT status FROM readings WHERE camera_id = ? ORDER BY id DESC LIMIT 1",
-            (camera["id"],),
-        ).fetchone()
-        sample = temperature_sample(camera["base_temperature"], time.time() / 32 + camera["id"])
-        status = status_for(sample["p95"], config)
-        insert_reading(db, camera["id"], sample, status, now)
+        phase = time.time() / 20 + camera["id"]
+        maximum = camera["base_temperature"] + math.sin(phase) * 6 + random.uniform(-2, 2)
+        average = maximum - random.uniform(9, 14)
+        current = average + random.uniform(2, 6)
+        status = status_for(maximum, warning, danger)
+        db.execute(
+            """INSERT INTO readings
+               (camera_id, current_temperature, max_temperature,
+                average_temperature, status, captured_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (camera["id"], current, maximum, average, status, now),
+        )
 
-        transitioned = previous is None or previous["status"] != status
-        if transitioned and status in ("warning", "critical"):
-            cooldown_start = (datetime.now() - timedelta(minutes=config["cooldown_minutes"])).isoformat(timespec="seconds")
+        if status in ("warning", "danger"):
             recent = db.execute(
-                "SELECT id FROM alerts WHERE camera_id = ? AND occurred_at >= ? LIMIT 1",
-                (camera["id"], cooldown_start),
+                """SELECT id FROM alerts WHERE camera_id = ? AND level = ?
+                   AND occurred_at >= ? LIMIT 1""",
+                (camera["id"], status, (datetime.now() - timedelta(minutes=2)).isoformat(timespec="seconds")),
             ).fetchone()
             if not recent:
-                label = "Critical 경보" if status == "critical" else "Warning 과열"
+                label = "화재 위험" if status == "danger" else "과열 주의"
                 db.execute(
                     """INSERT INTO alerts
-                       (camera_id, level, max_temperature, p95_temperature, message,
-                        occurred_at, telegram_sent)
-                       VALUES (?, ?, ?, ?, ?, ?, 1)""",
-                    (
-                        camera["id"],
-                        status,
-                        sample["max"],
-                        sample["p95"],
-                        f"{camera['location']} {label} 상태 전이 감지",
-                        now,
-                    ),
+                       (camera_id, level, max_temperature, message, occurred_at)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (camera["id"], status, maximum, f"{camera['location']} {label} 감지", now),
                 )
-    db.execute("DELETE FROM readings WHERE id NOT IN (SELECT id FROM readings ORDER BY id DESC LIMIT 3000)")
+    db.execute(
+        "DELETE FROM readings WHERE id NOT IN (SELECT id FROM readings ORDER BY id DESC LIMIT 2000)"
+    )
     db.commit()
 
 
 def camera_snapshot(db: sqlite3.Connection) -> list[dict]:
     rows = db.execute(
-        """SELECT c.*, r.current_temperature, r.min_temperature, r.max_temperature,
-                  r.average_temperature, r.p95_temperature, r.status, r.captured_at
+        """SELECT c.*, r.current_temperature, r.max_temperature,
+                  r.average_temperature, r.status, r.captured_at
            FROM cameras c
            JOIN readings r ON r.id = (
                SELECT id FROM readings WHERE camera_id = c.id ORDER BY id DESC LIMIT 1
            )
            ORDER BY c.camera_id"""
     ).fetchall()
-    config = get_monitoring_config(db)
+    warning, danger = get_thresholds(db)
     cameras = []
     for row in rows:
         camera = dict(row)
         maximum = camera["max_temperature"]
         camera["hotspots"] = [
-            {
-                "id": "MOTOR-BASE",
-                "name": "베이스 모터",
-                "x": 79,
-                "y": 69,
-                "temperature": round(maximum, 1),
-                "status": status_for(maximum, config),
-            },
-            {
-                "id": "MOTOR-SHOULDER",
-                "name": "어깨 모터",
-                "x": 72,
-                "y": 25,
-                "temperature": round(maximum - 3.6, 1),
-                "status": status_for(maximum - 3.6, config),
-            },
-            {
-                "id": "MOTOR-WRIST",
-                "name": "손목 모터",
-                "x": 45,
-                "y": 43,
-                "temperature": round(maximum - 11.8, 1),
-                "status": status_for(maximum - 11.8, config),
-            },
+            {"id": "MOTOR-BASE", "name": "베이스 모터", "x": 79, "y": 69,
+             "temperature": round(maximum, 1), "status": status_for(maximum, warning, danger)},
+            {"id": "MOTOR-SHOULDER", "name": "어깨 모터", "x": 72, "y": 25,
+             "temperature": round(maximum - 3.6, 1), "status": status_for(maximum - 3.6, warning, danger)},
+            {"id": "MOTOR-WRIST", "name": "손목 모터", "x": 45, "y": 43,
+             "temperature": round(maximum - 11.8, 1), "status": status_for(maximum - 11.8, warning, danger)},
         ]
         cameras.append(camera)
     return cameras
@@ -368,7 +297,7 @@ def register_routes(app: Flask) -> None:
                 "SELECT id, username, display_name, role, active FROM users WHERE id = ?",
                 (user_id,),
             ).fetchone()
-            if not g.user or not g.user["active"] or g.user["role"] != "admin":
+            if not g.user or not g.user["active"]:
                 session.clear()
                 return redirect(url_for("login"))
         session.setdefault("csrf_token", secrets.token_hex(16))
@@ -392,8 +321,7 @@ def register_routes(app: Flask) -> None:
         if request.method == "POST":
             validate_csrf()
             user = get_db().execute(
-                "SELECT * FROM users WHERE username = ? AND role = 'admin'",
-                (request.form.get("username", ""),),
+                "SELECT * FROM users WHERE username = ?", (request.form.get("username", ""),)
             ).fetchone()
             if user and user["active"] and check_password_hash(user["password_hash"], request.form.get("password", "")):
                 session.clear()
@@ -414,7 +342,7 @@ def register_routes(app: Flask) -> None:
     @login_required
     def dashboard():
         simulate_if_due()
-        return render_template("dashboard.html", page="dashboard", config=get_monitoring_config())
+        return render_template("dashboard.html", page="dashboard")
 
     @app.get("/cameras")
     @login_required
@@ -442,7 +370,7 @@ def register_routes(app: Flask) -> None:
         return render_template("alerts.html", page="alerts", alerts=rows)
 
     @app.post("/alerts/<int:alert_id>/acknowledge")
-    @login_required
+    @admin_required
     def acknowledge_alert(alert_id: int):
         validate_csrf()
         get_db().execute(
@@ -455,38 +383,68 @@ def register_routes(app: Flask) -> None:
         return redirect(url_for("alerts"))
 
     @app.route("/settings", methods=["GET", "POST"])
-    @login_required
+    @admin_required
     def settings():
         db = get_db()
         if request.method == "POST":
             validate_csrf()
             try:
-                baseline = float(request.form["baseline_temperature"])
-                warning_delta = float(request.form["warning_delta"])
-                critical_delta = float(request.form["critical_delta"])
-                cooldown = int(request.form["notification_cooldown_minutes"])
-                if not (0 <= baseline <= 250 and 0 < warning_delta < critical_delta <= 100 and 1 <= cooldown <= 1440):
+                warning = float(request.form["warning_temperature"])
+                danger = float(request.form["danger_temperature"])
+                if not (0 <= warning < danger <= 300):
                     raise ValueError
             except (ValueError, KeyError):
-                flash("기준 온도, 상승 폭, 알림 쿨다운 값을 올바르게 입력해 주세요.", "error")
+                flash("주의 온도는 위험 온도보다 낮은 0~300 사이 값이어야 합니다.", "error")
             else:
                 db.executemany(
                     "UPDATE settings SET value = ? WHERE key = ?",
-                    [
-                        (str(baseline), "baseline_temperature"),
-                        (str(warning_delta), "warning_delta"),
-                        (str(critical_delta), "critical_delta"),
-                        (str(cooldown), "notification_cooldown_minutes"),
-                    ],
+                    [(str(warning), "warning_temperature"), (str(danger), "danger_temperature")],
                 )
                 db.commit()
-                flash("온도 분석 및 알림 기준을 저장했습니다.", "success")
-        return render_template("settings.html", page="settings", config=get_monitoring_config(db))
+                flash("임계온도를 저장했습니다.", "success")
+        warning, danger = get_thresholds(db)
+        return render_template("settings.html", page="settings", warning=warning, danger=danger)
 
-    @app.get("/system")
-    @login_required
-    def system_info():
-        return render_template("system_info.html", page="system")
+    @app.route("/users", methods=["GET", "POST"])
+    @admin_required
+    def users():
+        db = get_db()
+        if request.method == "POST":
+            validate_csrf()
+            username = request.form.get("username", "").strip()
+            display_name = request.form.get("display_name", "").strip()
+            password = request.form.get("password", "")
+            role = request.form.get("role", "member")
+            if len(username) < 3 or not display_name or len(password) < 8 or role not in ("admin", "member"):
+                flash("아이디 3자, 비밀번호 8자 이상과 올바른 사용자 정보를 입력해 주세요.", "error")
+            else:
+                try:
+                    db.execute(
+                        """INSERT INTO users
+                           (username, password_hash, display_name, role, active, created_at)
+                           VALUES (?, ?, ?, ?, 1, ?)""",
+                        (username, generate_password_hash(password), display_name, role, iso_now()),
+                    )
+                    db.commit()
+                    flash("사용자를 추가했습니다.", "success")
+                except sqlite3.IntegrityError:
+                    flash("이미 사용 중인 아이디입니다.", "error")
+        rows = db.execute(
+            "SELECT id, username, display_name, role, active, created_at FROM users ORDER BY id"
+        ).fetchall()
+        return render_template("users.html", page="users", users=rows)
+
+    @app.post("/users/<int:user_id>/toggle")
+    @admin_required
+    def toggle_user(user_id: int):
+        validate_csrf()
+        if user_id == g.user["id"]:
+            flash("현재 로그인한 계정은 비활성화할 수 없습니다.", "error")
+        else:
+            get_db().execute("UPDATE users SET active = 1 - active WHERE id = ?", (user_id,))
+            get_db().commit()
+            flash("사용자 상태를 변경했습니다.", "success")
+        return redirect(url_for("users"))
 
     @app.get("/api/snapshot")
     @login_required
@@ -494,47 +452,29 @@ def register_routes(app: Flask) -> None:
         simulate_if_due()
         db = get_db()
         cameras_data = camera_snapshot(db)
-        config = get_monitoring_config(db)
-        counts = {"normal": 0, "warning": 0, "critical": 0}
+        warning, danger = get_thresholds(db)
+        counts = {"normal": 0, "warning": 0, "danger": 0}
         for camera in cameras_data:
             counts[camera["status"]] += 1
-        alerts_data = [
-            dict(row)
-            for row in db.execute(
-                """SELECT a.id, a.level, a.max_temperature, a.p95_temperature,
-                          a.message, a.occurred_at, a.acknowledged, a.telegram_sent,
-                          c.camera_id, c.location
-                   FROM alerts a JOIN cameras c ON c.id = a.camera_id
-                   ORDER BY a.occurred_at DESC LIMIT 8"""
-            ).fetchall()
-        ]
-        trend = [
-            dict(row)
-            for row in db.execute(
-                """SELECT captured_at, ROUND(MAX(max_temperature), 1) AS max_temperature,
-                          ROUND(AVG(average_temperature), 1) AS average_temperature,
-                          ROUND(MAX(p95_temperature), 1) AS p95_temperature
-                   FROM readings GROUP BY captured_at ORDER BY captured_at DESC LIMIT 30"""
-            ).fetchall()
-        ][::-1]
+        alerts_data = [dict(row) for row in db.execute(
+            """SELECT a.id, a.level, a.max_temperature, a.message, a.occurred_at,
+                      a.acknowledged, c.camera_id, c.location
+               FROM alerts a JOIN cameras c ON c.id = a.camera_id
+               ORDER BY a.occurred_at DESC LIMIT 8"""
+        ).fetchall()]
+        trend = [dict(row) for row in db.execute(
+            """SELECT captured_at, ROUND(MAX(max_temperature), 1) AS max_temperature,
+                      ROUND(AVG(average_temperature), 1) AS average_temperature
+               FROM readings GROUP BY captured_at ORDER BY captured_at DESC LIMIT 30"""
+        ).fetchall()][::-1]
         return jsonify(
             cameras=cameras_data,
             counts=counts,
-            thresholds=config,
+            thresholds={"warning": warning, "danger": danger},
             max_temperature=round(max(c["max_temperature"] for c in cameras_data), 1),
             average_temperature=round(sum(c["average_temperature"] for c in cameras_data) / len(cameras_data), 1),
-            p95_temperature=round(max(c["p95_temperature"] for c in cameras_data), 1),
             alerts=alerts_data,
             trend=trend,
-            system={
-                "camera": "FLIR A50 Bi-spectrum",
-                "thermal_resolution": "640 × 480",
-                "rgb_resolution": "2592 × 1944",
-                "capture_interval_seconds": 10,
-                "experiment_id": "EXP001",
-                "condition": "virtual",
-                "telegram_mode": "simulation",
-            },
             generated_at=iso_now(),
         )
 
@@ -545,9 +485,9 @@ def register_routes(app: Flask) -> None:
         if not camera:
             abort(404)
         rows = get_db().execute(
-            """SELECT current_temperature, min_temperature, max_temperature,
-                      average_temperature, p95_temperature, status, captured_at
-               FROM readings WHERE camera_id = ? ORDER BY id DESC LIMIT 60""",
+            """SELECT current_temperature, max_temperature, average_temperature,
+                      status, captured_at FROM readings WHERE camera_id = ?
+               ORDER BY id DESC LIMIT 60""",
             (camera["id"],),
         ).fetchall()
         return jsonify(readings=[dict(row) for row in rows][::-1])
